@@ -213,10 +213,16 @@ export default {
     packSuccess: '[{fileName}] packaged',
     packFailed: '[{fileName}] package failed',
     buildFailed: 'Package failed',
+    packResponseError: 'Unexpected packaging response (HTTP {status}). Check your fnOS desktop session or gateway.',
+    packBusy: 'This project is already packaging with different settings. Try again after it finishes.',
+    packJobGone: 'Packaging job not found. Its result may have expired or the service restarted. Check the project folder for an FPK first.',
+    packStatusUnavailable: 'Cannot check packaging status: {reason}. The job may still be running. Check the project folder first.',
     getPlatformFailed: 'Failed to get platforms'
   },
   manifest: {
     hint: 'Tip',
+    appCenterCatalog: 'Device App Center',
+    commonDependencies: 'Common dependencies (device App Center unavailable)',
     staticHelp1: 'Enter a folder under app, such as www, then access it through<br/>',
     staticHelp4: 'to access static files under app/www',
     any: 'Any',

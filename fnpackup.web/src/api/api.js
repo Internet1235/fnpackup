@@ -78,12 +78,42 @@ export const fetchProjectExists = (name) => {
         headers:{'Content-Type':'application/json'},
     }).then(res => res.json());
 }
-export const fetchProjectPack = (name,platform,server,uspace) => { 
-    return fetchApi(`/project/pack`,{
-        params:{name:name,platform:platform,server:server,uspace:uspace},
+const readPackResponse = async (response) => {
+    if(response.ok && response.headers.get('content-type')?.includes('json')){
+        const result = await response.json().catch(()=>null);
+        if(Array.isArray(result) || (typeof result?.id === 'string' && result.id)){
+            return result;
+        }
+    }
+    throw new Error(t('fnpack.packResponseError', { status: response.status }));
+}
+export const fetchProjectPack = async (name,platform,server,uspace) => {
+    const submitted = await fetchApi('/project/pack',{
+        params:{name,platform,server,uspace,background:true},
         method:'POST',
-        headers:{'Content-Type':'application/json'},
-    }).then(res => res.json());
+    });
+    if(submitted.status === 409){
+        throw new Error(t('fnpack.packBusy'));
+    }
+    const job = await readPackResponse(submitted);
+    if(Array.isArray(job)) return job;
+
+    let failures = 0;
+    for(;;){
+        await new Promise(resolve=>setTimeout(resolve, 2000));
+        let response;
+        try{
+            response = await fetchApi('/project/pack/status',{params:{id:job.id},cache:'no-store'});
+            const result = await readPackResponse(response);
+            if(Array.isArray(result)) return result;
+            if(result.id !== job.id) throw new Error(t('fnpack.packResponseError', { status: response.status }));
+            failures = 0;
+        }catch(error){
+            if(response?.status === 404) throw new Error(t('fnpack.packJobGone'));
+            if(response && !response.ok && ![502,503,504].includes(response.status)) throw error;
+            if(++failures > 3) throw new Error(t('fnpack.packStatusUnavailable', { reason: error.message }));
+        }
+    }
 }
 export const fetchProjectBuild = (name,shell) => { 
     return fetchApi(`/project/build`,{

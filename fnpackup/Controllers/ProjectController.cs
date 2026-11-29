@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
+Ôªøusing Microsoft.AspNetCore.Mvc;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
@@ -10,7 +10,8 @@ namespace fnpackup.Controllers
     [ApiController]
     public class ProjectController : BaseController
     {
-        private readonly string root = "./projects";
+        private const string root = "./projects";
+        private static readonly Dictionary<Guid, PackJob> PackJobs = new();
 
         private readonly IHttpClientFactory httpClientFactory;
         public ProjectController(IHttpClientFactory httpClientFactory)
@@ -80,17 +81,92 @@ namespace fnpackup.Controllers
         }
         [HttpPost]
         [Route("/project/pack")]
-        public async Task<List<PackResultInfo>> Pack(string name, string uspace = "", string platform = "", string server = "app/server")
+        public async Task<IActionResult> Pack(string name, string uspace = "", string platform = "", string server = "app/server", bool background = false)
+        {
+            var request = new PackRequest(name, uspace, platform, server);
+            PackJob job;
+            lock (PackJobs)
+            {
+                var now = DateTimeOffset.UtcNow;
+                foreach (var expired in PackJobs.Values.Where(item => item.ExpiresAt <= now).ToArray())
+                {
+                    PackJobs.Remove(expired.Id);
+                }
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                job = PackJobs.Values.FirstOrDefault(item => !item.Result.IsCompleted && string.Equals(item.Request.Name, name, comparison));
+                if (job == null)
+                {
+                    job = new PackJob(request);
+                    PackJobs.Add(job.Id, job);
+                }
+                else if (job.Request != request)
+                {
+                    return Conflict();
+                }
+            }
+            return background ? Accepted(new { id = job.Id }) : Ok(await job.Result.ConfigureAwait(false));
+        }
+
+        [HttpGet]
+        [Route("/project/pack/status")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> PackStatus(Guid id)
+        {
+            PackJob job;
+            lock (PackJobs)
+            {
+                if (!PackJobs.TryGetValue(id, out job) || job.ExpiresAt <= DateTimeOffset.UtcNow)
+                {
+                    return NotFound();
+                }
+            }
+            return job.Result.IsCompleted ? Ok(await job.Result.ConfigureAwait(false)) : Accepted(new { id = job.Id });
+        }
+
+        private sealed record PackRequest(string Name, string Uspace, string Platform, string Server);
+
+        private sealed class PackJob
+        {
+            public Guid Id { get; } = Guid.NewGuid();
+            public PackRequest Request { get; }
+            public Task<List<PackResultInfo>> Result { get; }
+            public DateTimeOffset ExpiresAt { get; private set; } = DateTimeOffset.MaxValue;
+
+            public PackJob(PackRequest request)
+            {
+                Request = request;
+                Result = Task.Run(async () =>
+                {
+                    try
+                    {
+                        return await PackProject(request.Name, request.Uspace, request.Platform, request.Server).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        return new List<PackResultInfo> { new PackResultInfo { FileName = request.Name, Msg = ex.Message } };
+                    }
+                    finally
+                    {
+                        lock (PackJobs)
+                        {
+                            ExpiresAt = DateTimeOffset.UtcNow.AddHours(1);
+                        }
+                    }
+                });
+            }
+        }
+
+        private static async Task<List<PackResultInfo>> PackProject(string name, string uspace, string platform, string server)
         {
             CheckWizard(name);
             Dictionary<string, string> manifest = await GetManifest(name).ConfigureAwait(false);
             if (manifest.ContainsKey("platform") == false)
             {
-                return new List<PackResultInfo> { new PackResultInfo { FileName = string.Empty, Msg = "«ÎΩ´manifest÷–µƒarch◊™Œ™platform" } };
+                return new List<PackResultInfo> { new PackResultInfo { FileName = string.Empty, Msg = "ËØ∑Â∞Ümanifest‰∏≠ÁöÑarchËΩ¨‰∏∫platform" } };
             }
             if (manifest.TryGetValue("appname", out string appname) == false)
             {
-                return new List<PackResultInfo> { new PackResultInfo { FileName = string.Empty, Msg = "Œ¥’“µΩappname" } };
+                return new List<PackResultInfo> { new PackResultInfo { FileName = string.Empty, Msg = "Êú™ÊâæÂà∞appname" } };
             }
 
             Backup(name);
@@ -115,7 +191,7 @@ namespace fnpackup.Controllers
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine(ex);
+                        result.Add(new PackResultInfo { FileName = item, Msg = ex.Message });
                     }
                 }
             }
@@ -135,7 +211,7 @@ namespace fnpackup.Controllers
             ClearFile(platformDir);
             return DirAreEmpty(platformDir);
         }
-        private PackResultInfo PackRename(string name, string appname, Dictionary<string, string> manifest, string uspace = "")
+        private static PackResultInfo PackRename(string name, string appname, Dictionary<string, string> manifest, string uspace = "")
         {
             string msg = CommandHelper.Execute($"fnpack", $" build", [], Path.Join(root, name), out string error);
             if (string.IsNullOrWhiteSpace(error) == false)
@@ -162,7 +238,7 @@ namespace fnpackup.Controllers
 
             return new PackResultInfo { FileName = $"{newName}.fpk", Msg = msg };
         }
-        private void CopyPlatform(string name, string platform, string dist)
+        private static void CopyPlatform(string name, string platform, string dist)
         {
             string platformDir = Path.Join(root, name, "building", "platform", platform);
             if (DirAreEmpty(platformDir) == false)
@@ -171,7 +247,7 @@ namespace fnpackup.Controllers
                 CopyDir(platformDir, Path.Join(root, name, dist));
             }
         }
-        private void Backup(string name)
+        private static void Backup(string name)
         {
             if (System.IO.File.Exists(Path.Join(root, name, "building", "manifest")) == false)
             {
@@ -182,11 +258,11 @@ namespace fnpackup.Controllers
                 System.IO.File.Copy(Path.Join(root, name, "manifest"), Path.Join(root, name, "building", "manifest"));
             }
         }
-        private bool DirAreEmpty(string path)
+        private static bool DirAreEmpty(string path)
         {
             return Directory.Exists(path) == false || (Directory.GetFiles(path).Length == 0 && Directory.GetDirectories(path).Length == 0);
         }
-        private void ClearFile(string path)
+        private static void ClearFile(string path)
         {
             if (Directory.Exists(path) == false)
             {
@@ -202,7 +278,7 @@ namespace fnpackup.Controllers
                 Directory.Delete(item);
             }
         }
-        private void CopyDir(string sourceDir, string destDir)
+        private static void CopyDir(string sourceDir, string destDir)
         {
             if (Directory.Exists(sourceDir) == false)
             {
@@ -221,7 +297,7 @@ namespace fnpackup.Controllers
                 CopyDir(directory, destSubDir);
             }
         }
-        private void CheckWizard(string name)
+        private static void CheckWizard(string name)
         {
             foreach (var item in Directory.GetFiles(Path.Join(root, name, "wizard")))
             {
@@ -238,7 +314,7 @@ namespace fnpackup.Controllers
                 }
             }
         }
-        private async Task<Dictionary<string, string>> GetManifest(string name)
+        private static async Task<Dictionary<string, string>> GetManifest(string name)
         {
             string str = await System.IO.File.ReadAllTextAsync(Path.Join(root, name, "manifest")).ConfigureAwait(false);
             return str.Split("\n").Select(c =>
@@ -254,7 +330,7 @@ namespace fnpackup.Controllers
 
             }).Where(c => string.IsNullOrWhiteSpace(c[0]) == false).ToDictionary(k => k[0].Trim(), v => v.Length > 1 ? v[1].Trim() : string.Empty);
         }
-        private async Task WritePlatform(string name, Dictionary<string, string> dic)
+        private static async Task WritePlatform(string name, Dictionary<string, string> dic)
         {
             string content = string.Join("\n", dic.Where(c => string.IsNullOrWhiteSpace(c.Key) == false).Select(c => $"{c.Key}={c.Value}"));
             await System.IO.File.WriteAllTextAsync(Path.Join(root, name, "manifest"), content).ConfigureAwait(false);
@@ -472,7 +548,7 @@ namespace fnpackup.Controllers
 
             if (files == null || files.Count == 0)
             {
-                return ["«Î—°‘ÒŒƒº˛"];
+                return ["ËØ∑ÈÄâÊã©Êñá‰ª∂"];
             }
 
             foreach (var file in files)
@@ -574,7 +650,7 @@ namespace fnpackup.Controllers
             }
             if (Directory.Exists(path) == false)
             {
-                return Content("Œƒº˛ªÚŒƒº˛º–≤ª¥Ê‘⁄£¨»Áπ˚ «fpk£¨ƒ«ø…ƒ‹œÓƒøŒƒº˛º–√˚”Î µº appname≤ª“ª÷¬", "text/plain");
+                return Content("Êñá‰ª∂ÊàñÊñá‰ª∂Â§π‰∏çÂ≠òÂú®ÔºåÂ¶ÇÊûúÊòØfpkÔºåÈÇ£ÂèØËÉΩÈ°πÁõÆÊñá‰ª∂Â§πÂêç‰∏éÂÆûÈôÖappname‰∏ç‰∏ÄËá¥", "text/plain");
             }
 
 
@@ -611,61 +687,64 @@ namespace fnpackup.Controllers
             }
         }
 
+        private static readonly AppCenterItemInfo[] CommonDependencies = [
+            new() { Name = "Python 3.12", AppName = "python312" },
+            new() { Name = "Node.js 22", AppName = "nodejs_v22" },
+            new() { Name = "OpenJDK 21", AppName = "java-21-openjdk" },
+            new() { Name = "Redis", AppName = "redis" },
+            new() { Name = "MinIO", AppName = "minio" },
+            new() { Name = "RabbitMQ", AppName = "rabbitmq" }
+        ];
+
         [HttpGet]
         [Route("/app/list")]
         public async Task<AppCenterRespInfo> AppCenter(string name, string names)
         {
-            try
+            string[] requestedNames = (names ?? string.Empty).Split(':', StringSplitOptions.RemoveEmptyEntries);
+            string keyword = requestedNames.Length == 0 ? name?.Trim() : null;
+            string token = Request.Cookies["fnos-token"];
+            AppCenterRespInfo result = null;
+            if (!string.IsNullOrWhiteSpace(token))
             {
-                string host = $"{Request.Scheme}://localhost:{Environment.GetEnvironmentVariable("FNOS_HTTP_PORT")}/";
-#if DEBUG
-                host = $"http://192.168.1.82:5666/";
-#endif
-                string token = Request.Cookies["fnos-token"];
-
-                if (string.IsNullOrWhiteSpace(token))
+                try
                 {
-                    return new AppCenterRespInfo
-                    {
-                        Code = 1,
-                        Msg = "Œ¥ƒ‹ªÒ»°µΩ∑…≈£token£¨Œﬁ∑®≤È—Ø”¶”√¡–±Ì"
-                    };
+                    int port = int.TryParse(Environment.GetEnvironmentVariable("FNOS_HTTP_PORT"), out int configuredPort) && configuredPort is > 0 and <= 65535 ? configuredPort : 5666;
+                    result = await Search($"http://localhost:{port}/", token, keyword);
                 }
-
-                string[] _names = (names ?? string.Empty).Split(':');
-                if (_names.Length > 1)
+                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
                 {
-                    return await Search(host, token, _names);
+                    result = new() { Code = 1, Msg = ex.Message };
                 }
-                return await Search(host, token, name);
             }
-            catch (Exception ex)
+
+            if (result?.Code == 0 && result.Data?.List != null)
             {
-                return new AppCenterRespInfo
-                {
-                    Code = 1,
-                    Msg = $"{ex}"
-                };
+                result.Source = "app-center";
             }
-        }
-        private async Task<AppCenterRespInfo> Search(string host, string token, string[] names)
-        {
-            AppCenterRespInfo finalResp = await Search(host, token, string.Empty);
-            finalResp.Data.List = finalResp.Data.List.Where(c => names.Contains(c.AppName)).ToList();
-            return finalResp;
+            else
+            {
+                var matches = CommonDependencies.Where(app => string.IsNullOrEmpty(keyword) || app.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) || app.AppName.Contains(keyword, StringComparison.OrdinalIgnoreCase));
+                result = new() { Source = "common", Msg = result?.Msg, Data = new() { List = matches.ToList() } };
+            }
+            if (requestedNames.Length > 0)
+            {
+                result.Data.List = result.Data.List.Where(app => requestedNames.Contains(app.AppName)).ToList();
+            }
+            return result;
         }
         private async Task<AppCenterRespInfo> Search(string host, string token, string name)
         {
             using HttpClient client = httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(6);
 
             string url = $"{host}app-center/v1/app/list?language=zh";
             if (string.IsNullOrWhiteSpace(name) == false)
             {
-                url = $"{host}app-center/v1/app/search?keyword={name}&language=zh";
+                url = $"{host}app-center/v1/app/search?keyword={Uri.EscapeDataString(name)}&language=zh";
             }
             client.DefaultRequestHeaders.Add("Authorization", $"trim {token}");
 
-            HttpResponseMessage resp = await client.GetAsync(url);
+            using HttpResponseMessage resp = await client.GetAsync(url);
             if (resp.StatusCode != System.Net.HttpStatusCode.OK)
             {
                 return new AppCenterRespInfo
@@ -678,7 +757,7 @@ namespace fnpackup.Controllers
 #pragma warning disable IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
             return JsonSerializer.Deserialize<AppCenterRespInfo>(str, new JsonSerializerOptions
             {
-                PropertyNameCaseInsensitive = true,  // ∫ˆ¬‘¥Û–°–¥
+                PropertyNameCaseInsensitive = true,  // ÂøΩÁï•Â§ßÂ∞èÂÜô
             });
 #pragma warning restore IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
         }
@@ -729,6 +808,7 @@ namespace fnpackup.Controllers
     public sealed class AppCenterRespInfo
     {
         public int Code { get; set; }
+        public string Source { get; set; }
         public AppCenterDataInfo Data { get; set; } = new AppCenterDataInfo();
         public string Msg { get; set; }
 

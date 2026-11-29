@@ -47,7 +47,9 @@ snltty/fnpackup
 2. **进入应用**：双击应用文件夹
 3. **上传程序**：原生应用上传你的程序到`app/server`中，Docker应用直接编辑`app/docker/docker-compose.yaml`
 4. **编辑方式**：可以使用`快速编辑`，或双击文件单独编辑，或右键文件源码编辑
-5. **打包应用**：编辑好全部内容后打包fpk，在项应用文件夹下查看生成的fpk文件
+5. **打包应用**：点击「开始打包」后，服务端在后台生成 FPK，页面会定期查询结果。若桌面提示超时或无法查询状态，先刷新项目文件列表，按修改时间确认是否已生成新的 FPK，再决定是否重新打包。
+
+编辑 `manifest` 时，点击「依赖应用列表」可按名称或应用 ID 搜索、多选。登录飞牛桌面并从应用入口打开后，可读取设备应用中心的候选项；未登录或应用中心不可用时，会显示飞牛文档列出的常用[运行时](https://developer.fnnas.com/docs/core-concepts/runtime/)和[中间件](https://developer.fnnas.com/docs/core-concepts/middleware/)。不在列表中的依赖也可以手动输入。
 
 ### [🌍]静态托管
 

@@ -213,10 +213,16 @@ export default {
     packSuccess: '[{fileName}]打包成功',
     packFailed: '[{fileName}]打包失败',
     buildFailed: '打包失败',
+    packResponseError: '打包接口返回了非预期响应（HTTP {status}），请检查飞牛桌面登录状态或网关。',
+    packBusy: '该项目正在使用其他设置打包，请在完成后再试。',
+    packJobGone: '找不到打包任务，结果可能已过期或服务已重启。请先检查项目目录中是否已有 FPK。',
+    packStatusUnavailable: '无法查询打包状态：{reason}。任务可能仍在运行，请先检查项目目录。',
     getPlatformFailed: '获取平台失败'
   },
   manifest: {
     hint: '提示',
+    appCenterCatalog: '设备应用中心',
+    commonDependencies: '常用依赖（未连接设备应用中心）',
     staticHelp1: '可以填写app下的文件夹<br/>比如填写www则可通过<br/>',
     staticHelp4: '访问app/www下的静态文件',
     any: '任意',

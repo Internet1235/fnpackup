@@ -155,9 +155,10 @@ export default {
                 });
                 projects.value.load(); 
                 
-            }).catch((e)=>{
-                logger.value.error(`${e}`);
-                ElMessage.error(t('fnpack.buildFailed'));
+            }).catch((error)=>{
+                const message = error.message || t('fnpack.buildFailed');
+                logger.value.error(message);
+                ElMessage.error(message);
             }).finally(()=>{
                 state.loading = false;
             });

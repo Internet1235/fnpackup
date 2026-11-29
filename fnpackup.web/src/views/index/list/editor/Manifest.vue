@@ -29,38 +29,16 @@
                             <el-checkbox v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">{{ item.label }}</el-checkbox>
                         </template>
                         <template v-else-if="item.type == 'select'">
-                            <template v-if="item.to">
-                                <el-row class="w-100">
-                                    <el-col :span="24">
-                                        <template v-if="item.create">
-                                            <el-select v-model="state.ruleForm[item.name]" :remote="item.remote" :filter-method="item.remoteFn || remoteFn"
-                                            filterable clearable allow-create 
-                                            multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="19" @change="handleChange(item.name)">
-                                                <el-option v-for="(option,index) in item.options" :label="option.label" :value="option.value"></el-option>
-                                            </el-select>
-                                        </template>
-                                        <template v-else> 
-                                            <el-select v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">
-                                                <el-option v-for="(option,index) in item.options" :key="index" :label="option.label" :value="option.value"></el-option>
-                                            </el-select>
-                                        </template>
-                                    </el-col>
-                                </el-row>
-                            </template>
-                            <template v-else>
-                                <template v-if="item.create">
-                                    <el-select v-model="state.ruleForm[item.name]" :remote="item.remote" :filter-method="item.remoteFn || remoteFn"
-                                    filterable clearable allow-create 
-                                    multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="19" @change="handleChange(item.name)">
-                                        <el-option v-for="(option,index) in item.options" :key="index" :label="option.label" :value="option.value"></el-option>
-                                    </el-select>
+                            <el-select v-if="item.create" v-model="state.ruleForm[item.name]" :loading="state.loading" @visible-change="loadDependencyApps"
+                            filterable clearable allow-create multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="19" @change="handleChange(item.name)">
+                                <template v-if="state.dependencySource" #header>
+                                    {{ $t(state.dependencySource === 'common' ? 'manifest.commonDependencies' : 'manifest.appCenterCatalog') }}
                                 </template>
-                                <template v-else> 
-                                    <el-select v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">
-                                        <el-option v-for="(option,index) in item.options" :key="index" :label="option.label" :value="option.value"></el-option>
-                                    </el-select>
-                                </template>
-                            </template>
+                                <el-option v-for="option in item.options" :key="option.value" :label="option.label" :value="option.value"></el-option>
+                            </el-select>
+                            <el-select v-else v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">
+                                <el-option v-for="option in item.options" :key="option.value" :label="option.label" :value="option.value"></el-option>
+                            </el-select>
                         </template>
 
                     </el-form-item>
@@ -135,18 +113,7 @@ export default {
             {name: 'os_max_version', label: t('manifest.fields.osMaxVersion'), type: 'input',default:''},
             {name: 'ctl_stop', label: t('manifest.fields.ctlStop'), type: 'checkbox',default:true},
             {name: 'install_type', label: t('manifest.fields.installType'), type: 'select',options:[{label: t('manifest.appUser'), value: ' '},{label: t('manifest.rootUser'), value: 'root'}],default:' '},
-            {name: 'install_dep_apps', label: t('manifest.fields.installDepApps'), type: 'select',options:[],create:true,remote:true,remoteFn:(query)=>{
-                fetchAppCenter(query)
-                .then(res => {
-                    if(res.code == 0){
-                        fieldsArray.value[fieldsArray.value.findIndex(c=>c.name == 'install_dep_apps')].options = res.data.list.map(c=>{
-                            return {label:c.name,value:c.appName};
-                        });
-                        return;
-                    }
-                    logger.value.error(res.msg);
-                });
-            },default:''},
+            {name: 'install_dep_apps', label: t('manifest.fields.installDepApps'), type: 'select',options:(contentJson.install_dep_apps || []).map(appName=>({label:appName,value:appName})),create:true,default:''},
             {name: 'desktop_uidir', label: t('manifest.fields.desktopUidir'), type: 'input',default:'ui'},
             {name: 'desktop_applaunchname', label: t('manifest.fields.desktopApplaunchname'),  type: 'select',options:[],default:''},
             {name: 'service_port', label: t('manifest.fields.servicePort'), type: 'input',default:''},
@@ -179,7 +146,7 @@ export default {
             ruleForm: json,
             rules: rules,
             loading: false,
-            apps:[]
+            dependencySource: ''
         });
 
         const handleChange = (name)=>{
@@ -201,7 +168,26 @@ export default {
                 logger.value.error(`${e}`);
             })
         }
-        const remoteFn = ()=>{ 
+        const loadDependencyApps = async (visible)=>{
+            if(!visible || state.dependencySource === 'app-center' || state.loading) return;
+            state.loading = true;
+            try{
+                const {code,data,msg,source} = await fetchAppCenter();
+                if(code !== 0){
+                    logger.value.error(msg);
+                    return;
+                }
+                const options = new Map(state.ruleForm.install_dep_apps.map(appName=>[appName,{label:appName,value:appName}]));
+                for(const {name,appName} of data.list){
+                    if(appName) options.set(appName,{label:name && name !== appName ? `${name} (${appName})` : appName,value:appName});
+                }
+                fieldsArray.value.find(field=>field.name === 'install_dep_apps').options = [...options.values()];
+                state.dependencySource = source || 'app-center';
+            }catch(error){
+                logger.value.error(String(error));
+            }finally{
+                state.loading = false;
+            }
         }
 
         const ruleFormRef = ref(null);
@@ -239,17 +225,6 @@ export default {
         onMounted(()=>{
             readUiEndpoint();
             
-            fetchAppCenter('',state.ruleForm.install_dep_apps.join(':'))
-            .then(res => {
-                if(res.code == 0){
-                    fieldsArray.value[fieldsArray.value.findIndex(c=>c.name == 'install_dep_apps')].options = res.data.list.map(c=>{
-                        return {label:c.name,value:c.appName};
-                    });
-                    return;
-                }
-                logger.value.error(res.msg);
-            });
-            
             fetchProjectExists(root[1]).then(res=>{
                 if(res.ui == false){
                     state.ruleForm.desktop_uidir = contentJson.desktop_uidir || '';
@@ -258,7 +233,7 @@ export default {
             });
         })
     
-        return {state,fieldsArray,ruleFormRef,handleChange,remoteFn,getContent}
+        return {state,fieldsArray,ruleFormRef,handleChange,loadDependencyApps,getContent}
     }
 }
 </script>
