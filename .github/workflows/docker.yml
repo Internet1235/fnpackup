@@ -3,6 +3,10 @@ name: Docker
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: write
+
 jobs:
 
   build:
@@ -20,7 +24,7 @@ jobs:
     - name: setup dotnet8
       uses: actions/setup-dotnet@v2
       env:
-          GITHUB_TOKEN: '${{ secrets.ACTIONS_TOKEN }}'
+          GITHUB_TOKEN: '${{ secrets.GITHUB_TOKEN }}'
       with:
         dotnet-version: 8.0.x
         
@@ -31,8 +35,9 @@ jobs:
     - name: docker login
       uses: docker/login-action@v2.1.0
       with:
-        username: '${{secrets.DOCKER_USERNAME}}'
-        password: '${{secrets.DOCKER_PASSWORD}}'
+        registry: ghcr.io
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     
     - name: docker buildx
       uses: docker/setup-buildx-action@v2.5.0
@@ -46,16 +51,16 @@ jobs:
 
     - name: create docker image manifest
       run: |
-        docker pull --platform linux/arm/v7 snltty/fnpackup-arm:latest &&  \
-        docker tag snltty/fnpackup-arm:latest snltty/fnpackup:arm &&  \
-        docker push --platform linux/arm/v7 snltty/fnpackup:arm &&  \
-        docker pull --platform linux/arm64 snltty/fnpackup-arm64:latest &&  \
-        docker tag snltty/fnpackup-arm64:latest snltty/fnpackup:arm64 &&  \
-        docker push --platform linux/arm64 snltty/fnpackup:arm64 &&  \
-        docker pull --platform linux/amd64 snltty/fnpackup-x64:latest &&  \
-        docker tag snltty/fnpackup-x64:latest snltty/fnpackup:amd64 &&  \
-        docker push --platform linux/amd64 snltty/fnpackup:amd64 &&  \
-        docker manifest create snltty/fnpackup:latest snltty/fnpackup:amd64 snltty/fnpackup:arm64 snltty/fnpackup:arm && \
-        docker manifest create snltty/fnpackup:v1.1.5 snltty/fnpackup:amd64 snltty/fnpackup:arm64 snltty/fnpackup:arm && \
-        docker manifest push snltty/fnpackup:latest && \
-        docker manifest push snltty/fnpackup:v1.1.5
+        docker pull --platform linux/arm/v7 ghcr.io/internet1235/fnpackup-arm:latest &&  \
+        docker tag ghcr.io/internet1235/fnpackup-arm:latest ghcr.io/internet1235/fnpackup:arm &&  \
+        docker push --platform linux/arm/v7 ghcr.io/internet1235/fnpackup:arm &&  \
+        docker pull --platform linux/arm64 ghcr.io/internet1235/fnpackup-arm64:latest &&  \
+        docker tag ghcr.io/internet1235/fnpackup-arm64:latest ghcr.io/internet1235/fnpackup:arm64 &&  \
+        docker push --platform linux/arm64 ghcr.io/internet1235/fnpackup:arm64 &&  \
+        docker pull --platform linux/amd64 ghcr.io/internet1235/fnpackup-x64:latest &&  \
+        docker tag ghcr.io/internet1235/fnpackup-x64:latest ghcr.io/internet1235/fnpackup:amd64 &&  \
+        docker push --platform linux/amd64 ghcr.io/internet1235/fnpackup:amd64 &&  \
+        docker manifest create ghcr.io/internet1235/fnpackup:latest ghcr.io/internet1235/fnpackup:amd64 ghcr.io/internet1235/fnpackup:arm64 ghcr.io/internet1235/fnpackup:arm && \
+        docker manifest create ghcr.io/internet1235/fnpackup:v1.1.5 ghcr.io/internet1235/fnpackup:amd64 ghcr.io/internet1235/fnpackup:arm64 ghcr.io/internet1235/fnpackup:arm && \
+        docker manifest push ghcr.io/internet1235/fnpackup:latest && \
+        docker manifest push ghcr.io/internet1235/fnpackup:v1.1.5
