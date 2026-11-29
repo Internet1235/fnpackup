@@ -29,11 +29,8 @@
                             <el-checkbox v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">{{ item.label }}</el-checkbox>
                         </template>
                         <template v-else-if="item.type == 'select'">
-                            <el-select v-if="item.create" v-model="state.ruleForm[item.name]" :loading="state.loading" @visible-change="loadDependencyApps"
+                            <el-select v-if="item.create" v-model="state.ruleForm[item.name]" :loading="state.loading" @visible-change="toggleDependencyApps" remote :remote-method="searchDependencyApps"
                             filterable clearable allow-create multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="19" @change="handleChange(item.name)">
-                                <template v-if="state.dependencySource" #header>
-                                    {{ $t(state.dependencySource === 'common' ? 'manifest.commonDependencies' : 'manifest.appCenterCatalog') }}
-                                </template>
                                 <el-option v-for="option in item.options" :key="option.value" :label="option.label" :value="option.value"></el-option>
                             </el-select>
                             <el-select v-else v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">
@@ -145,8 +142,7 @@ export default {
         const state = reactive({
             ruleForm: json,
             rules: rules,
-            loading: false,
-            dependencySource: ''
+            loading: false
         });
 
         const handleChange = (name)=>{
@@ -168,26 +164,33 @@ export default {
                 logger.value.error(`${e}`);
             })
         }
-        const loadDependencyApps = async (visible)=>{
-            if(!visible || state.dependencySource === 'app-center' || state.loading) return;
+        const dependencyField = fieldsArray.value.find(field=>field.name === 'install_dep_apps');
+        let dependencyOpen = false;
+        let dependencyRequest = 0;
+        const searchDependencyApps = async (query)=>{
+            if(!dependencyOpen) return;
+            const request = ++dependencyRequest;
             state.loading = true;
             try{
-                const {code,data,msg,source} = await fetchAppCenter();
-                if(code !== 0){
-                    logger.value.error(msg);
-                    return;
-                }
-                const options = new Map(state.ruleForm.install_dep_apps.map(appName=>[appName,{label:appName,value:appName}]));
-                for(const {name,appName} of data.list){
-                    if(appName) options.set(appName,{label:name && name !== appName ? `${name} (${appName})` : appName,value:appName});
-                }
-                fieldsArray.value.find(field=>field.name === 'install_dep_apps').options = [...options.values()];
-                state.dependencySource = source || 'app-center';
+                const {code,data,msg} = await fetchAppCenter(query);
+                if(request !== dependencyRequest) return;
+                if(code !== 0) throw new Error(msg);
+                dependencyField.options = data.list.filter(app=>app.appName).map(app=>({label:app.name || app.appName,value:app.appName}));
             }catch(error){
-                logger.value.error(String(error));
+                if(request === dependencyRequest){
+                    dependencyField.options = [];
+                    logger.value.error(String(error));
+                }
             }finally{
-                state.loading = false;
+                if(request === dependencyRequest) state.loading = false;
             }
+        }
+        const toggleDependencyApps = (visible)=>{
+            dependencyOpen = visible;
+            if(visible) return searchDependencyApps('');
+            dependencyRequest++;
+            state.loading = false;
+            dependencyField.options = dependencyField.options.filter(option=>state.ruleForm.install_dep_apps.includes(option.value));
         }
 
         const ruleFormRef = ref(null);
@@ -233,7 +236,7 @@ export default {
             });
         })
     
-        return {state,fieldsArray,ruleFormRef,handleChange,loadDependencyApps,getContent}
+        return {state,fieldsArray,ruleFormRef,handleChange,toggleDependencyApps,searchDependencyApps,getContent}
     }
 }
 </script>

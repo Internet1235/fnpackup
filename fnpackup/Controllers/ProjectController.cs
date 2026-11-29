@@ -687,54 +687,46 @@ namespace fnpackup.Controllers
             }
         }
 
-        private static readonly AppCenterItemInfo[] CommonDependencies = [
-            new() { Name = "Python 3.12", AppName = "python312" },
-            new() { Name = "Node.js 22", AppName = "nodejs_v22" },
-            new() { Name = "OpenJDK 21", AppName = "java-21-openjdk" },
-            new() { Name = "Redis", AppName = "redis" },
-            new() { Name = "MinIO", AppName = "minio" },
-            new() { Name = "RabbitMQ", AppName = "rabbitmq" }
-        ];
-
         [HttpGet]
         [Route("/app/list")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<AppCenterRespInfo> AppCenter(string name, string names)
         {
             string[] requestedNames = (names ?? string.Empty).Split(':', StringSplitOptions.RemoveEmptyEntries);
             string keyword = requestedNames.Length == 0 ? name?.Trim() : null;
+            string ostCookie = Request.GetTypedHeaders().Cookie.FirstOrDefault(cookie => cookie.Name.Value == "ost" && cookie.Value.Length > 0)?.ToString();
             string token = Request.Cookies["fnos-token"];
-            AppCenterRespInfo result = null;
-            if (!string.IsNullOrWhiteSpace(token))
+            if (ostCookie == null && string.IsNullOrWhiteSpace(token))
             {
-                try
-                {
-                    int port = int.TryParse(Environment.GetEnvironmentVariable("FNOS_HTTP_PORT"), out int configuredPort) && configuredPort is > 0 and <= 65535 ? configuredPort : 5666;
-                    result = await Search($"http://localhost:{port}/", token, keyword);
-                }
-                catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
-                {
-                    result = new() { Code = 1, Msg = ex.Message };
-                }
+                return AppCenterError("未收到飞牛登录凭据，请从已登录的飞牛桌面打开。");
             }
 
-            if (result?.Code == 0 && result.Data?.List != null)
+            AppCenterRespInfo result;
+            try
             {
-                result.Source = "app-center";
+                int port = int.TryParse(Environment.GetEnvironmentVariable("FNOS_HTTP_PORT"), out int configuredPort) && configuredPort is > 0 and <= 65535 ? configuredPort : 5666;
+                result = await Search($"http://localhost:{port}/", ostCookie, token, keyword);
             }
-            else
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
-                var matches = CommonDependencies.Where(app => string.IsNullOrEmpty(keyword) || app.Name.Contains(keyword, StringComparison.OrdinalIgnoreCase) || app.AppName.Contains(keyword, StringComparison.OrdinalIgnoreCase));
-                result = new() { Source = "common", Msg = result?.Msg, Data = new() { List = matches.ToList() } };
+                return AppCenterError(ex is JsonException ? "飞牛应用中心未返回有效的应用列表。" : "无法连接飞牛应用中心，请检查飞牛桌面 HTTP 端口。");
             }
+            if (result?.Code != 0 || result.Data?.List == null)
+                return AppCenterError(string.IsNullOrWhiteSpace(result?.Msg) ? "飞牛应用中心未返回应用列表。" : result.Msg);
+
+            result.Source = "app-center";
             if (requestedNames.Length > 0)
             {
                 result.Data.List = result.Data.List.Where(app => requestedNames.Contains(app.AppName)).ToList();
             }
             return result;
         }
-        private async Task<AppCenterRespInfo> Search(string host, string token, string name)
+
+        private static AppCenterRespInfo AppCenterError(string message) => new() { Code = 1, Msg = message, Data = new() { List = [] } };
+
+        private async Task<AppCenterRespInfo> Search(string host, string ostCookie, string token, string name)
         {
-            using HttpClient client = httpClientFactory.CreateClient();
+            using HttpClient client = httpClientFactory.CreateClient(nameof(AppCenter));
             client.Timeout = TimeSpan.FromSeconds(6);
 
             string url = $"{host}app-center/v1/app/list?language=zh";
@@ -742,15 +734,18 @@ namespace fnpackup.Controllers
             {
                 url = $"{host}app-center/v1/app/search?keyword={Uri.EscapeDataString(name)}&language=zh";
             }
-            client.DefaultRequestHeaders.Add("Authorization", $"trim {token}");
+            using HttpRequestMessage request = new(HttpMethod.Get, url);
+            if (ostCookie != null) request.Headers.Add("Cookie", ostCookie);
+            if (!string.IsNullOrWhiteSpace(token) && System.Net.Http.Headers.AuthenticationHeaderValue.TryParse($"trim {token}", out var authorization))
+                request.Headers.Authorization = authorization;
 
-            using HttpResponseMessage resp = await client.GetAsync(url);
+            using HttpResponseMessage resp = await client.SendAsync(request);
             if (resp.StatusCode != System.Net.HttpStatusCode.OK)
             {
                 return new AppCenterRespInfo
                 {
                     Code = 1,
-                    Msg = $"http code {resp.StatusCode}"
+                    Msg = $"飞牛应用中心返回 HTTP {(int)resp.StatusCode}。"
                 };
             }
             string str = await resp.Content.ReadAsStringAsync();
@@ -809,14 +804,14 @@ namespace fnpackup.Controllers
     {
         public int Code { get; set; }
         public string Source { get; set; }
-        public AppCenterDataInfo Data { get; set; } = new AppCenterDataInfo();
+        public AppCenterDataInfo Data { get; set; }
         public string Msg { get; set; }
 
 
     }
     public sealed class AppCenterDataInfo
     {
-        public List<AppCenterItemInfo> List { get; set; } = [];
+        public List<AppCenterItemInfo> List { get; set; }
     }
     public sealed class AppCenterItemInfo
     {

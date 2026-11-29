@@ -221,8 +221,6 @@ export default {
   },
   manifest: {
     hint: '提示',
-    appCenterCatalog: '设备应用中心',
-    commonDependencies: '常用依赖（未连接设备应用中心）',
     staticHelp1: '可以填写app下的文件夹<br/>比如填写www则可通过<br/>',
     staticHelp4: '访问app/www下的静态文件',
     any: '任意',

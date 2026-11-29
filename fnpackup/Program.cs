@@ -21,7 +21,8 @@ namespace fnpackup
 #pragma warning disable IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
             builder.Services.AddControllers();
 #pragma warning restore IL2026 // Members annotated with 'RequiresUnreferencedCodeAttribute' require dynamic access otherwise can break functionality when trimming application code
-            builder.Services.AddHttpClient();
+            builder.Services.AddHttpClient(nameof(ProjectController.AppCenter))
+                .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false, UseProxy = false });
             builder.Services.AddEndpointsApiExplorer();
             builder.Services.AddCors(options =>
             {
@@ -49,7 +50,7 @@ namespace fnpackup
                     using X509Certificate2 publicCert = X509Certificate2.CreateFromPem(readerPublic.ReadToEnd());
                     X509Certificate2 certificate = publicCert.CopyWithPrivateKey(rsaPrivateKey);
 
-                    //²»µ¼³ö²»Ö§³ÖwindowsÊ²Ã´µÄ
+                    //ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ö§ï¿½ï¿½windowsÊ²Ã´ï¿½ï¿½
                     byte[] pfxBytes = certificate.Export(X509ContentType.Pfx, "snltty");
                     certificate.Dispose();
                     certificate = new X509Certificate2(pfxBytes, "snltty");

@@ -221,8 +221,6 @@ export default {
   },
   manifest: {
     hint: 'Tip',
-    appCenterCatalog: 'Device App Center',
-    commonDependencies: 'Common dependencies (device App Center unavailable)',
     staticHelp1: 'Enter a folder under app, such as www, then access it through<br/>',
     staticHelp4: 'to access static files under app/www',
     any: 'Any',
