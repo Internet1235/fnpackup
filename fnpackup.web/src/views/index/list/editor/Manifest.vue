@@ -29,7 +29,7 @@
                             <el-checkbox v-model="state.ruleForm[item.name]" @change="handleChange(item.name)">{{ item.label }}</el-checkbox>
                         </template>
                         <template v-else-if="item.type == 'select'">
-                            <el-select v-if="item.create" v-model="state.ruleForm[item.name]" :loading="state.loading" @visible-change="toggleDependencyApps" remote :remote-method="searchDependencyApps"
+                            <el-select v-if="item.create" v-model="state.ruleForm[item.name]" :loading="state.loading" @visible-change="toggleDependencyApps" :filter-method="searchDependencyApps"
                             filterable clearable allow-create multiple collapse-tags collapse-tags-tooltip :max-collapse-tags="19" @change="handleChange(item.name)">
                                 <el-option v-for="option in item.options" :key="option.value" :label="option.label" :value="option.value"></el-option>
                             </el-select>

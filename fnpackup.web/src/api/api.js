@@ -194,9 +194,27 @@ export const fetchPlatform = (name,platform) => {
 }
 
 
-export const fetchAppCenter = (name,names) => { 
+export const fetchAppCenter = async (name,names) => {
+    if(/^\/cgi\/ThirdParty\/fnpackup\/index\.cgi(?:\/|$)/.test(window.location.pathname)){
+        const requestedNames = (names || '').split(':').filter(Boolean);
+        const keyword = requestedNames.length ? '' : (name || '').trim();
+        const params = new URLSearchParams({language:'zh'});
+        if(keyword) params.set('keyword',keyword);
+        const response = await fetch(`/app-center/v1/app/${keyword ? 'search' : 'list'}?${params}`,{
+            mode:'same-origin',credentials:'same-origin',redirect:'error',cache:'no-store'
+        });
+        if(response.ok){
+            const result = await response.json();
+            if(result.code !== 0) return result;
+            if(!Array.isArray(result.data?.list)) throw new Error(t('common.networkError'));
+            if(requestedNames.length) result.data.list = result.data.list.filter(app=>requestedNames.includes(app.appName));
+            result.source = 'app-center';
+            return result;
+        }
+        if(response.status !== 401 && response.status !== 403) throw new Error(`HTTP ${response.status}`);
+    }
     return fetchApi('/app/list',{
-        params:{name:name || '',names:names || ''},
+        params:{name:encodeURIComponent(name || ''),names:encodeURIComponent(names || '')},
         method:'GET',
         headers:{'Content-Type':'application/json'},
     }).then(res => res.json());
