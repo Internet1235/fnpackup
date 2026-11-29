@@ -1,34 +1,34 @@
-target=$(cd $(dirname $0)/..; pwd)
-image="snltty/fnpackup"
+#!/usr/bin/env bash
+set -euo pipefail
 
-fs=('fnpackup')
-rs=('x64' 'arm64' 'arm')
+repository="${GITHUB_REPOSITORY:?Set GITHUB_REPOSITORY to owner/repository}"
+image="ghcr.io/${repository,,}"
+version="v1.1.5"
 
-cd fnpackup.web 
-npm install &&
-npm run build &&
-cd ../
+cd "$(dirname "$0")/.."
+(
+    cd fnpackup.web
+    npm install
+    npm run build
+)
 
-for f in ${fs[@]} 
-do
-    for r in ${rs[@]} 
-    do
-        rr=linux-${r}
-        dotnet publish ${f} -c release -f net8.0 -o public/publish/docker/linux-${r}/${f} -r ${rr}  -p:PublishSingleFile=true  --self-contained true  -p:TrimMode=partial -p:TieredPGO=true  -p:DebugType=full -p:EventSourceSupport=false -p:DebugSymbols=true -p:EnableCompressionInSingleFile=true -p:DebuggerSupport=false -p:EnableUnsafeBinaryFormatterSerialization=false -p:EnableUnsafeUTF7Encoding=false -p:HttpActivityPropagationSupport=false -p:InvariantGlobalization=true  -p:MetadataUpdaterSupport=false  -p:UseSystemResourceKeys=true -p:MetricsSupport=false -p:StackTraceSupport=false -p:XmlResolverIsNetworkingEnabledByDefault=false
-        cp -rf ${f}/Dockerfile public/publish/docker/linux-${r}/${f}/Dockerfile
-        cp -rf public/extends/any/web public/publish/docker/linux-${r}/${f}/web
-        mkdir -p public/publish/docker/linux-${r}/${f}/projects
-    done
-    cd public/publish/docker/linux-x64/${f}
-    docker buildx build -f ${target}/public/publish/docker/linux-x64/${f}/Dockerfile --platform="linux/x86_64"  --force-rm -t "${image}-x64:latest" -t "${image}-x64:v1.1.5" . --push
-    cd ../../../../../
+sources=()
+for arch in x64 arm64 arm; do
+    case "$arch" in
+        x64)   platform=linux/amd64; tag=amd64 ;;
+        arm64) platform=linux/arm64; tag=arm64 ;;
+        arm)   platform=linux/arm/v7; tag=arm ;;
+    esac
+    output="public/publish/docker/linux-${arch}/fnpackup"
+    dotnet publish fnpackup -c release -f net8.0 -o "$output" -r "linux-${arch}" -p:PublishSingleFile=true --self-contained true -p:TrimMode=partial -p:TieredPGO=true -p:DebugType=full -p:EventSourceSupport=false -p:DebugSymbols=true -p:EnableCompressionInSingleFile=true -p:DebuggerSupport=false -p:EnableUnsafeBinaryFormatterSerialization=false -p:EnableUnsafeUTF7Encoding=false -p:HttpActivityPropagationSupport=false -p:InvariantGlobalization=true -p:MetadataUpdaterSupport=false -p:UseSystemResourceKeys=true -p:MetricsSupport=false -p:StackTraceSupport=false -p:XmlResolverIsNetworkingEnabledByDefault=false
+    cp fnpackup/Dockerfile "$output/Dockerfile"
+    cp -R public/extends/any/web "$output/"
+    mkdir -p "$output/projects"
 
-    cd public/publish/docker/linux-arm64/${f}
-    docker buildx build -f ${target}/public/publish/docker/linux-arm64/${f}/Dockerfile --platform="linux/arm64"  --force-rm -t "${image}-arm64:latest" -t "${image}-arm64:v1.1.5" . --push
-    cd ../../../../../
-
-    cd public/publish/docker/linux-arm/${f}
-    docker buildx build -f ${target}/public/publish/docker/linux-arm/${f}/Dockerfile --platform="linux/arm/v7"  --force-rm -t "${image}-arm:latest" -t "${image}-arm:v1.1.5" . --push
-    cd ../../../../../
-	
+    source_tag="${image}-${arch}:${version}"
+    docker buildx build --platform "$platform" --push \
+        -t "${image}-${arch}:latest" -t "$source_tag" -t "${image}:${tag}" "$output"
+    sources+=("$source_tag")
 done
+
+docker buildx imagetools create -t "${image}:latest" -t "${image}:${version}" "${sources[@]}"
